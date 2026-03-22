@@ -2,11 +2,15 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { SignedIn, SignedOut, UserButton, useClerk } from "@clerk/nextjs";
 
 const Header = () => {
   const [isOpen, setIsOpen] = useState(false);
   const { signOut } = useClerk();
+  const router = useRouter();
+
+  const handleSignOut = () => signOut(() => router.push("/"));
 
   const toggleMenu = () => setIsOpen((prev) => !prev);
   const closeMenu = () => setIsOpen(false);
@@ -92,7 +96,7 @@ const Header = () => {
               <SignedIn>
                 <div className="sm:hidden w-full">
                   <button
-                    onClick={() => signOut({ redirectUrl: "/" })}
+                    onClick={handleSignOut}
                     className="w-full px-4 py-2 rounded-lg hover:bg-slate-100 text-left text-sm font-semibold hover:text-indigo-600 transition-colors"
                   >
                     Sign out
@@ -116,7 +120,7 @@ const Header = () => {
 
               <SignedIn>
                 <button
-                  onClick={() => signOut({ redirectUrl: "/" })}
+                  onClick={handleSignOut}
                   className="text-slate-600 font-medium text-sm hover:text-indigo-600 transition"
                 >
                   Sign out

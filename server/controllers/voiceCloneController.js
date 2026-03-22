@@ -26,11 +26,12 @@ function chunkText(text, maxChars = 250) {
   return chunks;
 }
 
-async function concatenateWavs(buffers, silenceMs = 100) {
+async function concatenateWavs(buffers, silenceMs = 50) {
   const decoded = await Promise.all(buffers.map(b => WavDecoder.decode(b)));
   const { sampleRate, channelData: first } = decoded[0];
   const numChannels = first.length;
   const silenceSamples = Math.floor((silenceMs / 1000) * sampleRate);
+  const crossfadeSamples = Math.min(Math.floor((20 / 1000) * sampleRate), 100); // 20ms crossfade, max 100 samples
 
   const mergedChannels = Array.from({ length: numChannels }, (_, ch) => {
     const totalLength =
@@ -42,7 +43,20 @@ async function concatenateWavs(buffers, silenceMs = 100) {
 
     for (let i = 0; i < decoded.length; i++) {
       const chunk = decoded[i].channelData[ch];
-      merged.set(chunk, offset);
+
+      // Apply crossfade if not the first chunk
+      if (i > 0 && crossfadeSamples > 0 && offset >= crossfadeSamples) {
+        for (let j = 0; j < crossfadeSamples && j < chunk.length; j++) {
+          const fadeIn = j / crossfadeSamples;
+          const fadeOut = 1 - fadeIn;
+          const prevIdx = offset - crossfadeSamples + j;
+          merged[prevIdx] = merged[prevIdx] * fadeOut + chunk[j] * fadeIn;
+        }
+        merged.set(chunk.slice(crossfadeSamples), offset);
+      } else {
+        merged.set(chunk, offset);
+      }
+
       offset += chunk.length;
       if (i < decoded.length - 1 && silenceSamples > 0) {
         offset += silenceSamples;
@@ -136,7 +150,7 @@ export const cloneVoice = async (req, res, next) => {
     const audioBuffers = fulfilled.map(f => f.buffer);
 
     console.log(`🔗 Concatenating ${audioBuffers.length} successful segments...`);
-    const mergedAudio = await concatenateWavs(audioBuffers, 100);
+    const mergedAudio = await concatenateWavs(audioBuffers, 50);
 
     res.setHeader("Content-Type", "audio/wav");
     res.setHeader("Content-Disposition", 'attachment; filename="cloned_voice.wav"');

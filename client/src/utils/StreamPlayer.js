@@ -1,14 +1,18 @@
 "use client";
 
 export class StreamPlayer {
-    constructor(sampleRate = 16000, options = {}) {
-        this.sampleRate = sampleRate;
+    constructor(contentSampleRate = 24000, options = {}) {
+        // contentSampleRate: the sample rate of the PCM data being fed (24000 for Higgs Audio)
+        // The AudioContext intentionally uses the device's native rate (44100/48000).
+        // AudioBuffers are declared at contentSampleRate so the browser resamples cleanly.
+        this.contentSampleRate = contentSampleRate;
         this.audioContext = null;
         this.nextStartTime = 0;
         this.isPlaying = false;
         this.activeSources = new Set();
         this.onPlaybackStart = options.onPlaybackStart;
         this.onPlaybackComplete = options.onPlaybackComplete;
+        this._completeTimer = null;
     }
 
     setCallbacks({ onPlaybackStart, onPlaybackComplete } = {}) {
@@ -19,7 +23,9 @@ export class StreamPlayer {
     ensureContext() {
         if (!this.audioContext) {
             const AudioContext = window.AudioContext || window.webkitAudioContext;
-            this.audioContext = new AudioContext({ sampleRate: this.sampleRate });
+            // No forced sampleRate — use the device's native rate (44100 or 48000 Hz).
+            // AudioBuffers are created at contentSampleRate; the browser resamples internally.
+            this.audioContext = new AudioContext();
             this.nextStartTime = this.audioContext.currentTime;
         } else if (this.audioContext.state === 'suspended') {
             this.audioContext.resume();
@@ -27,6 +33,12 @@ export class StreamPlayer {
     }
 
     feed(data) {
+        // Cancel any pending "playback complete" signal — more audio is arriving
+        if (this._completeTimer !== null) {
+            clearTimeout(this._completeTimer);
+            this._completeTimer = null;
+        }
+
         this.ensureContext();
 
         let float32Data;
@@ -56,7 +68,8 @@ export class StreamPlayer {
     }
 
     scheduleBuffer(float32Data) {
-        const buffer = this.audioContext.createBuffer(1, float32Data.length, this.sampleRate);
+        // Declare buffer at content's native rate — browser resamples to device rate
+        const buffer = this.audioContext.createBuffer(1, float32Data.length, this.contentSampleRate);
         buffer.getChannelData(0).set(float32Data);
 
         const source = this.audioContext.createBufferSource();
@@ -86,14 +99,25 @@ export class StreamPlayer {
             this.activeSources.delete(source);
             if (this.activeSources.size === 0) {
                 this.isPlaying = false;
-                if (typeof this.onPlaybackComplete === 'function') {
-                    this.onPlaybackComplete();
-                }
+                // Debounce: wait 400ms before declaring playback complete.
+                // This prevents a premature "done" signal when a brief gap occurs
+                // between consecutive streaming chunks from the server.
+                this._completeTimer = setTimeout(() => {
+                    this._completeTimer = null;
+                    if (!this.isPlaying && typeof this.onPlaybackComplete === 'function') {
+                        this.onPlaybackComplete();
+                    }
+                }, 400);
             }
         };
     }
 
     stop() {
+        if (this._completeTimer !== null) {
+            clearTimeout(this._completeTimer);
+            this._completeTimer = null;
+        }
+
         this.activeSources.forEach((source) => {
             try {
                 source.stop();

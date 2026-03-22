@@ -382,6 +382,8 @@ export default function VoiceAgentPage() {
         setContextSystemPrompt(newTemplate.systemPrompt);
         setGlobalSystemPrompt(newTemplate.systemPrompt);
         setModel("mistral-7b-instruct-v0.3");
+
+        toast.success(`Template "${newTemplate.label}" created and activated!`);
       } catch (error) {
         console.error("Script upload failed", error);
         setUploadError(error.message || "Failed to process the PDF.");
@@ -541,7 +543,7 @@ export default function VoiceAgentPage() {
 
           <div className="mt-auto p-4 border-t border-slate-100">
             <div className="flex items-center gap-3 p-2 rounded-lg hover:bg-slate-50 transition-colors">
-              <UserButton afterSignOutUrl="/" />
+              <UserButton />
               <div className="text-sm">
                 <p className="font-medium text-slate-700">My Account</p>
                 <p className="text-xs text-slate-400">Pro Plan</p>

@@ -8,7 +8,7 @@ import { StreamPlayer } from "@/utils/StreamPlayer";
 import { usePromptsetting } from "@/contexts/Promptsetting";
 import { useAudioContext } from "@/contexts/AudioContext";
 
-const STREAM_SAMPLE_RATE = 16000;
+const STREAM_SAMPLE_RATE = 24000; // Higgs Audio native rate — no resampling artifacts
 const AUDIO_TARGET_RATE = 8000;
 const SPEECH_LEVELS = {
   start: 0.02,
@@ -16,7 +16,7 @@ const SPEECH_LEVELS = {
   silenceMs: 900,
   maxMs: 16000,
 };
-const RESPONSE_TIMEOUT_MS = 10000;
+const RESPONSE_TIMEOUT_MS = 30000;
 const USER_IDLE_TIMEOUT_MS = 5000;
 const MIN_ACTIVATION_FRAMES = 2;
 const BARGE_IN_MULTIPLIER = 4.5;

@@ -12,10 +12,11 @@ import { traceCallStatus } from "@/lib/ai-tools/callStatusTracer";
 
 const MAX_FILE_SIZE = 8 * 1024 * 1024; // 8 MB
 const MAX_TEXT_LENGTH = 12000;
-const MAX_SCRIPT_ADDENDUM_CHARS = 400;
+const MAX_SCRIPT_ADDENDUM_CHARS = 4000;
 const MODEL_FALLBACK = process.env.SCRIPT_TEMPLATE_MODEL || "gemini-2.0-flash";
 
-const FIXED_INITIAL_SENTENCE = "Hello, my name is Alicia your digital assistant. I'm here to ask you a few quick questions to see if you qualify for a free and thorough consultation.   May I ask who I am speaking with today?";
+// Default fallback if AI cannot extract initial sentence
+const DEFAULT_INITIAL_SENTENCE = "Hello, my name is Alicia your digital assistant. I'm here to ask you a few quick questions to see if you qualify for a free and thorough consultation. May I ask who I am speaking with today?";
 
 const cachedReferencePrompt = referencePromptData?.systemPrompt?.toString().trim() || null;
 
@@ -41,22 +42,42 @@ async function runAiSummarizer(scriptText, referencePrompt) {
 
   const truncated = scriptText.slice(0, MAX_TEXT_LENGTH);
   const trimmedReference = referencePrompt?.toString().trim() || "";
-  const prompt = `You are an expert AI assistant builder for Summit Tax Relief. The agent, Alicia, follows a specific five-step qualification flow.
+  const prompt = `You are an expert AI assistant builder for Summit Tax Relief call scripts.
 
-REFERENCE FLOW (fixed baseline):
+REFERENCE BASELINE FLOW:
 ${trimmedReference}
 
-Your task is to analyze the provided CALLER SCRIPT and update Alicia's system prompt. 
-IMPORTANT: You MUST maintain the EXACT wordings from the script for any dialogue Alicia speaks. 
+Your task is to analyze the provided CALLER SCRIPT and extract:
 
-TTS OPTIMIZATION RULES:
-1. Use written-out words for all numbers (e.g., "ten thousand" instead of "10,000").
-2. Use commas and periods strategically to create natural pauses for the TTS engine.
-3. Avoid abbreviations (e.g., use "IRS" instead of "I.R.S." if the TTS handles it better as a word, or "Internal Revenue Service" if it sounds better).
+1. INITIAL GREETING: Extract the EXACT first sentence the agent should say. Look for:
+   - Lines marked as "S1", "GREETING", "Stage 1", or similar
+   - The very first thing the agent says to the caller
+   - If the script shows multiple stages, extract ONLY the S1/greeting line
+
+2. SYSTEM PROMPT: Create detailed instructions that:
+   - Use EXACT wordings from the script for all agent dialogue
+   - Follow the stage progression defined in the script (S1, S2, S3, S4, etc.)
+   - Include intent detection and objection handling from the script
+   - Specify guardrails and termination conditions
+
+TTS OPTIMIZATION RULES (apply to both initial sentence and system prompt):
+1. Use written-out words for all numbers (e.g., "ten thousand" instead of "10,000")
+2. Use commas and periods for natural pauses
+3. Keep "IRS" as-is (TTS handles it correctly)
+4. Write out dollar amounts: "$5,000" becomes "five thousand dollars"
+5. One sentence at a time, max 18 words per sentence
 
 Return JSON with:
-- "initialSentence": Always use this EXACT fixed Alicia greeting: "${FIXED_INITIAL_SENTENCE}"
-- "scriptAddendum": A detailed set of instructions for Alicia that incorporates the EXACT wordings and logic from the CALLER SCRIPT provided below. Ensure it specifies exactly what to say for each stage based on the script.
+{
+  "initialSentence": "The EXACT first greeting from S1/Stage 1 of the script",
+  "scriptAddendum": "Detailed stage-by-stage instructions with EXACT dialogue from script"
+}
+
+IMPORTANT:
+- DO NOT use a generic greeting - extract the actual S1 line from the script
+- If the script says "Hello, my name is Alicia..." use that EXACTLY
+- If the script says "Summit Tax Relief, this is Sarah..." use that EXACTLY
+- Preserve all punctuation, pauses, and phrasing from the original script
 
 CALLER SCRIPT:
 """${truncated}"""`;
@@ -66,7 +87,7 @@ CALLER SCRIPT:
     model,
     prompt,
     temperature: 0.1,
-    maxOutputTokens: 1000,
+    maxOutputTokens: 1500,
   });
 
   const rawContent = aiText || "";
@@ -76,7 +97,7 @@ CALLER SCRIPT:
   }
 
   const data = JSON.parse(jsonMatch[0]);
-  const initialSentence = data.initialSentence?.toString().trim() || FIXED_INITIAL_SENTENCE;
+  const initialSentence = data.initialSentence?.toString().trim() || DEFAULT_INITIAL_SENTENCE;
   const scriptAddendum = data.scriptAddendum?.toString().trim() || data.scriptContext?.toString().trim();
 
   if (!scriptAddendum) {
@@ -103,7 +124,7 @@ function buildMetadataFallback({ notes, templateLabel, fileName }) {
 function buildFallback(scriptText, referencePrompt) {
   const normalized = scriptText.replace(/\s+/g, " ").trim();
   const fallbackAddendum = "Align to this script summary: " + normalized.slice(0, 600) + "... Keep responses confident, procedural, and compliant.";
-  return { initialSentence: FIXED_INITIAL_SENTENCE, systemPrompt: composeSystemPrompt(referencePrompt, fallbackAddendum) };
+  return { initialSentence: DEFAULT_INITIAL_SENTENCE, systemPrompt: composeSystemPrompt(referencePrompt, fallbackAddendum) };
 }
 
 async function runAiSafely(scriptText, referencePrompt) {
@@ -231,7 +252,7 @@ export async function POST(req) {
         description: notes || ("Generated from " + (file.name || "uploaded file")),
         notes: notes || null,
         sourceFileName: file.name || null,
-        initialSentence: FIXED_INITIAL_SENTENCE,
+        initialSentence: aiResult.initialSentence,
         systemPrompt: aiResult.systemPrompt,
       },
     });

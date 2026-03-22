@@ -1,4 +1,3 @@
-import { padBuffer } from "./audioBuffer.js";
 import { OUTPUT_CHUNK_BYTES } from "./constants.js";
 
 /**
@@ -20,29 +19,19 @@ export class OutputAudioHandler {
   }
 
   /**
-   * Flushes available audio every interval.
-   * Sends a full chunk if available, or pads the last partial chunk to OUTPUT_CHUNK_BYTES.
+   * Flushes all available complete audio chunks every interval.
+   * Drains the buffer in a single call to minimize latency.
+   * Partial tail data stays buffered for the next flush — no zero-padding,
+   * which would insert audible silence/pops between chunks.
    */
   flush() {
     if (!this.audioBuffer || this.audioBuffer.size() === 0) return;
+    if (this.ws.readyState !== this.ws.OPEN) return;
 
-    let chunkBuf = null;
-    const bufferSize = this.audioBuffer.size();
-
-    if (bufferSize >= OUTPUT_CHUNK_BYTES) {
-      // Full chunk
-      chunkBuf = this.audioBuffer.getContents(OUTPUT_CHUNK_BYTES);
-    } else if (bufferSize > 0 && bufferSize < OUTPUT_CHUNK_BYTES) {
-      // Partial chunk, pad with zeros
-      const partialBuf = this.audioBuffer.getContents(bufferSize);
-      chunkBuf = padBuffer(partialBuf, OUTPUT_CHUNK_BYTES);
-    }
-
-    if (chunkBuf) {
-      // Send raw audio chunk as ArrayBuffer, NOT JSON
-      if (this.ws.readyState === this.ws.OPEN) {
-        this.ws.send(chunkBuf);
-      }
+    // Send every complete chunk that's available right now
+    while (this.audioBuffer.size() >= OUTPUT_CHUNK_BYTES) {
+      const chunkBuf = this.audioBuffer.getContents(OUTPUT_CHUNK_BYTES);
+      this.ws.send(chunkBuf);
     }
   }
 }
